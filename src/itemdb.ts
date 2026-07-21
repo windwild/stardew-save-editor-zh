@@ -363,10 +363,24 @@ function buildWeaponXml(info: ItemInfo): string {
     .replace("__CRITM__", () => String(info.critMultiplier ?? 3));
 }
 
-/** 生成可插入背包的新物品 XML（支持 Object / BigCraftable / Weapon / Tool）。 */
+/**
+ * 戒指模板（取自真实存档）。戒指数据在 Objects 表里（type="Ring"），
+ * 但背包节点必须是 xsi:type="Ring"，用 Object 模板生成的戒指无法佩戴。
+ */
+const RING_TEMPLATE =
+  '<Item xsi:type="Ring"><isLostItem>false</isLostItem><category>-96</category><hasBeenInInventory>true</hasBeenInInventory><name>__NAME__</name><parentSheetIndex>__ID__</parentSheetIndex><itemId>__ID__</itemId><specialItem>false</specialItem><isRecipe>false</isRecipe><quality>0</quality><stack>1</stack><SpecialVariable>0</SpecialVariable><price>__PRICE__</price><indexInTileSheet xsi:nil="true" /></Item>';
+
+function buildRingXml(info: ItemInfo): string {
+  return RING_TEMPLATE.replaceAll("__ID__", esc(info._key))
+    .replace("__NAME__", () => esc(info.name))
+    .replace("__PRICE__", () => String(info.price ?? 0));
+}
+
+/** 生成可插入背包的新物品 XML（支持 Object / BigCraftable / Weapon / Tool / 戒指）。 */
 export function buildItemXml(info: ItemInfo, stack: number, quality: number): string {
   if (info._type === "Weapon") return buildWeaponXml(info);
   if (info._type === "Tool") return buildToolXml(info);
+  if (info._type === "Object" && info.type === "Ring") return buildRingXml(info);
   if (info._type !== "Object" && info._type !== "BigCraftable")
     throw new Error(`暂不支持新增 ${info._type} 类型物品`);
   const bc = info._type === "BigCraftable";
