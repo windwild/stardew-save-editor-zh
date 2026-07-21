@@ -142,6 +142,7 @@ function isObtainable(v: ItemInfo): boolean {
   if (v._type === "Object" && typeof v.type === "string" && HIDDEN_TYPES.has(v.type))
     return false;
   if (v._type === "Weapon" && v.type === 4) return false; // 弹弓是独立的 Slingshot 类
+  if (v._type === "Tool" && !(v._key in TOOL_ADD)) return false; // 垃圾桶等走玩家字段
   return !HIDDEN_KEYS.has(`${v._type}:${v._key}`);
 }
 
@@ -257,6 +258,91 @@ const esc = (s: string) =>
 const WEAPON_TEMPLATE =
   '<Item xsi:type="MeleeWeapon"><isLostItem>false</isLostItem><category>-98</category><hasBeenInInventory>true</hasBeenInInventory><name>__NAME__</name><itemId>__ID__</itemId><specialItem>false</specialItem><isRecipe>false</isRecipe><quality>0</quality><stack>1</stack><SpecialVariable>0</SpecialVariable><initialParentTileIndex>__TILE__</initialParentTileIndex><currentParentTileIndex>__TILE__</currentParentTileIndex><indexOfMenuItemView>__TILE__</indexOfMenuItemView><instantUse>false</instantUse><isEfficient>false</isEfficient><animationSpeedModifier>1</animationSpeedModifier><swingTicker>0</swingTicker><upgradeLevel>0</upgradeLevel><numAttachmentSlots>0</numAttachmentSlots><attachments /><InitialParentTileIndex>__TILE__</InitialParentTileIndex><IndexOfMenuItemView>__TILE__</IndexOfMenuItemView><InstantUse>false</InstantUse><IsEfficient>false</IsEfficient><AnimationSpeedModifier>1</AnimationSpeedModifier><type>__TYPE__</type><minDamage>__MIN__</minDamage><maxDamage>__MAX__</maxDamage><speed>__SPEED__</speed><addedPrecision>__PRECISION__</addedPrecision><addedDefense>__DEFENSE__</addedDefense><addedAreaOfEffect>__AOE__</addedAreaOfEffect><knockback>__KNOCKBACK__</knockback><critChance>__CRITC__</critChance><critMultiplier>__CRITM__</critMultiplier><isOnSpecial>false</isOnSpecial></Item>';
 
+/**
+ * 工具通用模板（字段结构取自真实存档的 Pan/Wand/WateringCan/FishingRod 节点）。
+ * 占位符在 buildToolXml 里填充；attachments/尾部字段按工具种类拼装。
+ */
+const TOOL_TEMPLATE =
+  '<Item xsi:type="__XSITYPE__"><isLostItem>false</isLostItem><category>-99</category><hasBeenInInventory>true</hasBeenInInventory><name>__NAME__</name><itemId>__ID__</itemId><specialItem>false</specialItem><isRecipe>false</isRecipe><quality>0</quality><stack>1</stack><SpecialVariable>0</SpecialVariable><initialParentTileIndex>__TILE__</initialParentTileIndex><currentParentTileIndex>__TILE__</currentParentTileIndex><indexOfMenuItemView>__MENU__</indexOfMenuItemView><instantUse>__INSTANT__</instantUse><isEfficient>__EFF__</isEfficient><animationSpeedModifier>1</animationSpeedModifier><swingTicker>0</swingTicker><upgradeLevel>__LEVEL__</upgradeLevel><numAttachmentSlots>__SLOTS__</numAttachmentSlots>__ATTACHMENTS__<InitialParentTileIndex>__TILE__</InitialParentTileIndex><IndexOfMenuItemView>__MENU__</IndexOfMenuItemView><InstantUse>__INSTANT__</InstantUse><IsEfficient>__EFF__</IsEfficient><AnimationSpeedModifier>1</AnimationSpeedModifier>__EXTRA__</Item>';
+
+interface ToolAddSpec {
+  xsi: string;
+  level: number;
+  kind: "generic" | "can" | "rod";
+  instant?: boolean;
+  efficient?: boolean;
+}
+
+/** 可添加工具白名单（排除垃圾桶等玩家字段类/废弃条目） */
+const TOOL_ADD: Record<string, ToolAddSpec> = (() => {
+  const out: Record<string, ToolAddSpec> = {};
+  const families: [string, string, ToolAddSpec["kind"]][] = [
+    ["Axe", "Axe", "generic"],
+    ["Pickaxe", "Pickaxe", "generic"],
+    ["Hoe", "Hoe", "generic"],
+    ["WateringCan", "WateringCan", "can"],
+    ["Pan", "Pan", "generic"],
+    ["FishingRod", "FishingRod", "rod"],
+  ];
+  const FAM: Record<string, (string | null)[]> = {
+    Axe: ["Axe", "CopperAxe", "SteelAxe", "GoldAxe", "IridiumAxe"],
+    Pickaxe: ["Pickaxe", "CopperPickaxe", "SteelPickaxe", "GoldPickaxe", "IridiumPickaxe"],
+    Hoe: ["Hoe", "CopperHoe", "SteelHoe", "GoldHoe", "IridiumHoe"],
+    WateringCan: ["WateringCan", "CopperWateringCan", "SteelWateringCan", "GoldWateringCan", "IridiumWateringCan"],
+    Pan: [null, "Pan", "SteelPan", "GoldPan", "IridiumPan"],
+    FishingRod: ["BambooPole", "TrainingRod", "FiberglassRod", "IridiumRod", "AdvancedIridiumRod"],
+  };
+  for (const [famKey, xsi, kind] of families) {
+    FAM[famKey].forEach((id, level) => {
+      if (!id) return;
+      out[id] = {
+        xsi,
+        level,
+        kind,
+        efficient: id === "AdvancedIridiumRod",
+      };
+    });
+  }
+  out["ReturnScepter"] = { xsi: "Wand", level: 0, kind: "generic", instant: true };
+  out["MilkPail"] = { xsi: "MilkPail", level: 0, kind: "generic" };
+  out["Shears"] = { xsi: "Shears", level: 0, kind: "generic" };
+  return out;
+})();
+
+/** 喷壶各等级的满水量 */
+const WATER_BY_LEVEL = [40, 55, 70, 85, 100];
+/** 钓竿各等级的附件槽数（竹竿/训练竿 0、玻璃纤维 1、铱竿 2、高级铱竿 3） */
+const ROD_SLOTS = [0, 0, 1, 2, 3];
+
+function buildToolXml(info: ItemInfo): string {
+  const spec = TOOL_ADD[info._key];
+  if (!spec) throw new Error(`该工具暂不支持添加：${info._key}`);
+  const tile = String(info.spriteIndex ?? 0);
+  const menu = String(info.menuSpriteIndex ?? info.spriteIndex ?? 0);
+  let slots = 0;
+  let attachments = "<attachments />";
+  let extra = "";
+  if (spec.kind === "can") {
+    extra = `<isBottomless>false</isBottomless><WaterLeft>${WATER_BY_LEVEL[spec.level]}</WaterLeft><IsBottomless>false</IsBottomless>`;
+  } else if (spec.kind === "rod") {
+    slots = ROD_SLOTS[spec.level];
+    const nils = spec.level >= 4 ? 3 : 2; // 实测：老式竿恒有 2 个占位，高级铱竿 3 个
+    attachments = `<attachments>${'<Object xsi:nil="true" />'.repeat(nils)}</attachments>`;
+    extra = "<CastDirection>-1</CastDirection>";
+  }
+  return TOOL_TEMPLATE.replace("__XSITYPE__", () => spec.xsi)
+    .replace("__NAME__", () => esc(info.name))
+    .replace("__ID__", () => esc(info._key))
+    .replaceAll("__TILE__", tile)
+    .replaceAll("__MENU__", menu)
+    .replaceAll("__INSTANT__", spec.instant ? "true" : "false")
+    .replaceAll("__EFF__", spec.efficient ? "true" : "false")
+    .replace("__LEVEL__", () => String(spec.level))
+    .replace("__SLOTS__", () => String(slots))
+    .replace("__ATTACHMENTS__", () => attachments)
+    .replace("__EXTRA__", () => extra);
+}
+
 /** 生成可插入的武器 XML。数据 Type 0 在存档里写 3（游戏运行时的默认剑类）。 */
 function buildWeaponXml(info: ItemInfo): string {
   if (info.type === 4) throw new Error("弹弓暂不支持添加");
@@ -277,9 +363,10 @@ function buildWeaponXml(info: ItemInfo): string {
     .replace("__CRITM__", () => String(info.critMultiplier ?? 3));
 }
 
-/** 生成可插入背包的新物品 XML（支持 Object / BigCraftable / Weapon）。 */
+/** 生成可插入背包的新物品 XML（支持 Object / BigCraftable / Weapon / Tool）。 */
 export function buildItemXml(info: ItemInfo, stack: number, quality: number): string {
   if (info._type === "Weapon") return buildWeaponXml(info);
+  if (info._type === "Tool") return buildToolXml(info);
   if (info._type !== "Object" && info._type !== "BigCraftable")
     throw new Error(`暂不支持新增 ${info._type} 类型物品`);
   const bc = info._type === "BigCraftable";

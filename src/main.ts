@@ -484,7 +484,7 @@ function renderInventory(f: Farmer): HTMLElement {
     h(
       "div",
       { class: "hint", style: "margin-bottom:10px" },
-      "点击物品编辑数量/品质，点击空槽添加新物品（支持普通物品、大型设备与武器）。",
+      "点击物品编辑数量/品质，点击空槽添加新物品（支持普通物品、大型设备、武器与工具）。",
     ),
     grid,
     editor,
@@ -647,7 +647,7 @@ function openItemPicker(onPick: (info: ItemInfo) => void) {
   });
 
   const search = h("input", { placeholder: "搜索中文名/英文名/itemId，如 铱锭 / iridium / 337", style: "flex:1" });
-  const ALL_TYPES: ItemInfo["_type"][] = ["Object", "BigCraftable", "Weapon"];
+  const ALL_TYPES: ItemInfo["_type"][] = ["Object", "BigCraftable", "Weapon", "Tool"];
   let types: ItemInfo["_type"][] = ALL_TYPES;
   const typeSel = h("select", {});
   typeSel.append(
@@ -655,6 +655,7 @@ function openItemPicker(onPick: (info: ItemInfo) => void) {
     h("option", { value: "Object" }, "普通物品"),
     h("option", { value: "BigCraftable" }, "大型设备"),
     h("option", { value: "Weapon" }, "武器"),
+    h("option", { value: "Tool" }, "工具"),
   );
   typeSel.addEventListener("change", () => {
     types = typeSel.value === "all" ? ALL_TYPES : [typeSel.value as ItemInfo["_type"]];
