@@ -191,7 +191,7 @@ export function lookupItem(
     dbType = bigCraftable ? "BigCraftable" : "Object";
   else if (t === "Ring" || t === "CombinedRing")
     dbType = "Object"; // 戒指的数据在 Objects 表里（如 Glow Ring = Object:517）
-  else if (t === "MeleeWeapon") dbType = "Weapon";
+  else if (t === "MeleeWeapon" || t === "Slingshot") dbType = "Weapon";
   else if (
     ["Axe", "Hoe", "Pickaxe", "WateringCan", "FishingRod", "Pan", "Wand", "MilkPail", "Shears", "GenericTool"].includes(t)
   )
