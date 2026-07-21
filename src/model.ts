@@ -105,6 +105,7 @@ export function parseSlot(el: Element, index: number): SlotView {
   const bigCraftable = text(el, "bigCraftable") === "true";
   const itemId = text(el, "itemId");
   const qEl = child(el, "quality");
+  const clothesType = t === "Clothing" ? text(el, "clothesType") : undefined;
   return {
     index,
     empty: false,
@@ -115,7 +116,7 @@ export function parseSlot(el: Element, index: number): SlotView {
     stack: num(el, "stack", 1),
     quality: qEl ? Number(qEl.textContent) : null,
     bigCraftable,
-    dbInfo: lookupItem(t, itemId, bigCraftable),
+    dbInfo: lookupItem(t, itemId, bigCraftable, clothesType),
   };
 }
 

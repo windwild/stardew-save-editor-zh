@@ -41,6 +41,9 @@ export interface ItemInfo {
   ignoreHairstyleOffset?: boolean; // Hat
   immunity?: number; // Boots
   colorIndex?: number; // Boots
+  canBeDyed?: boolean; // Shirt/Pants
+  isPrismatic?: boolean;
+  defaultColor?: string; // Pants："R G B"
 }
 
 export interface SpriteRect {
@@ -184,6 +187,7 @@ export function lookupItem(
   saveXsiType: string | null,
   itemId: string,
   bigCraftable: boolean,
+  clothesType?: string,
 ): ItemInfo | undefined {
   const t = saveXsiType ?? "Object";
   let dbType: string;
@@ -196,7 +200,7 @@ export function lookupItem(
     ["Axe", "Hoe", "Pickaxe", "WateringCan", "FishingRod", "Pan", "Wand", "MilkPail", "Shears", "GenericTool"].includes(t)
   )
     dbType = "Tool";
-  else if (t === "Clothing") dbType = "Shirt"; // 粗略；裤子会 miss，走兜底
+  else if (t === "Clothing") dbType = clothesType === "PANTS" ? "Pants" : "Shirt";
   else dbType = t; // Hat/Boots/Trinket/Furniture…
   return byTypeKey.get(`${dbType}:${itemId}`);
 }
@@ -238,8 +242,26 @@ export function spriteRect(info: ItemInfo): SpriteRect | null {
     case "Hat":
       // hats.png 每顶帽子 20×20，四方向纵向排列，取朝下的第一帧
       return grid("hats.png", 20, 20, 80);
+    case "Shirt":
+      // shirts.png 左半 128px 为男性帧：每件 8×8，16 件一行，行高 32（四方向）
+      return {
+        sheet: "shirts.png",
+        x: (idx % 16) * 8,
+        y: Math.floor(idx / 16) * 32,
+        w: 8,
+        h: 8,
+      };
+    case "Pants":
+      // pants.png 每条裤子占 192×688 大块，物品图标位于块内 (0, 672) 的 16×16
+      return {
+        sheet: "pants.png",
+        x: (idx % 10) * 192,
+        y: Math.floor(idx / 10) * 688 + 672,
+        w: 16,
+        h: 16,
+      };
     default:
-      return null; // Shirt/Pants/Furniture 先用兜底
+      return null; // Furniture/Mannequin 用兜底
   }
 }
 
@@ -417,6 +439,31 @@ function buildSlingshotXml(info: ItemInfo): string {
     .replace("__EXTRA__", () => "");
 }
 
+/** 服装模板（取自真实存档；颜色为 BGRA 分量 + PackedValue 打包整数） */
+const CLOTHING_TEMPLATE =
+  '<Item xsi:type="Clothing"><isLostItem>false</isLostItem><category>-100</category><hasBeenInInventory>true</hasBeenInInventory><name>__NAME__</name><itemId>__ID__</itemId><specialItem>false</specialItem><isRecipe>false</isRecipe><quality>0</quality><stack>1</stack><SpecialVariable>0</SpecialVariable><price>__PRICE__</price><indexInTileSheet>__SPRITE__</indexInTileSheet><indexInTileSheetFemale xsi:nil="true" /><clothesType>__CTYPE__</clothesType><dyeable>__DYE__</dyeable><clothesColor><B>__B__</B><G>__G__</G><R>__R__</R><A>255</A><PackedValue>__PACKED__</PackedValue></clothesColor><isPrismatic>__PRIS__</isPrismatic><Price>__PRICE__</Price></Item>';
+
+function buildClothingXml(info: ItemInfo): string {
+  const isPants = info._type === "Pants";
+  let r = 255, g = 255, b = 255;
+  if (isPants && info.defaultColor) {
+    const parts = info.defaultColor.split(" ").map(Number);
+    if (parts.length >= 3 && parts.every(Number.isFinite)) [r, g, b] = parts;
+  }
+  const packed = ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+  return CLOTHING_TEMPLATE.replace("__NAME__", () => esc(info.name))
+    .replace("__ID__", () => esc(info._key))
+    .replaceAll("__PRICE__", String(info.price ?? 50))
+    .replace("__SPRITE__", () => String(info.spriteIndex ?? 0))
+    .replace("__CTYPE__", () => (isPants ? "PANTS" : "SHIRT"))
+    .replace("__DYE__", () => (info.canBeDyed ? "true" : "false"))
+    .replace("__B__", () => String(b))
+    .replace("__G__", () => String(g))
+    .replace("__R__", () => String(r))
+    .replace("__PACKED__", () => String(packed))
+    .replace("__PRIS__", () => (info.isPrismatic ? "true" : "false"));
+}
+
 /**
  * 戒指模板（取自真实存档）。戒指数据在 Objects 表里（type="Ring"），
  * 但背包节点必须是 xsi:type="Ring"，用 Object 模板生成的戒指无法佩戴。
@@ -438,6 +485,7 @@ export function buildItemXml(info: ItemInfo, stack: number, quality: number): st
   if (info._type === "Hat") return buildHatXml(info);
   if (info._type === "Boots") return buildBootsXml(info);
   if (info._type === "Trinket") return buildTrinketXml(info);
+  if (info._type === "Shirt" || info._type === "Pants") return buildClothingXml(info);
   if (info._type === "Object" && info.type === "Ring") return buildRingXml(info);
   if (info._type !== "Object" && info._type !== "BigCraftable")
     throw new Error(`暂不支持新增 ${info._type} 类型物品`);

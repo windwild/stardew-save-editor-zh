@@ -113,7 +113,7 @@ function itemIcon(info: ItemInfo | undefined, fallbackName: string): HTMLElement
   if (!rect || !size) {
     return h("div", { class: "fallback" }, fallbackName.slice(0, 6));
   }
-  const k = 2;
+  const k = rect.w <= 8 ? 4 : 2; // 衬衫图标只有 8px，放大 4 倍
   const el = h("div", { class: "sprite" });
   el.style.width = `${rect.w * k}px`;
   el.style.height = `${rect.h * k}px`;
@@ -484,7 +484,7 @@ function renderInventory(f: Farmer): HTMLElement {
     h(
       "div",
       { class: "hint", style: "margin-bottom:10px" },
-      "点击物品编辑数量/品质，点击空槽添加新物品（普通物品/大型设备/武器/工具/戒指/帽子/靴子/饰品/弹弓）。",
+      "点击物品编辑数量/品质，点击空槽添加新物品——除家具外全部物品类型均可添加。",
     ),
     grid,
     editor,
@@ -648,9 +648,10 @@ function openItemPicker(onPick: (info: ItemInfo) => void) {
 
   const search = h("input", { placeholder: "搜索中文名/英文名/itemId，如 铱锭 / iridium / 337", style: "flex:1" });
   const ALL_TYPES: ItemInfo["_type"][] = [
-    "Object", "BigCraftable", "Weapon", "Tool", "Hat", "Boots", "Trinket",
+    "Object", "BigCraftable", "Weapon", "Tool", "Hat", "Boots", "Trinket", "Shirt", "Pants",
   ];
   const WEAR_TYPES: ItemInfo["_type"][] = ["Hat", "Boots", "Trinket"];
+  const CLOTH_TYPES: ItemInfo["_type"][] = ["Shirt", "Pants"];
   let types: ItemInfo["_type"][] = ALL_TYPES;
   const typeSel = h("select", {});
   typeSel.append(
@@ -660,6 +661,7 @@ function openItemPicker(onPick: (info: ItemInfo) => void) {
     h("option", { value: "Weapon" }, "武器"),
     h("option", { value: "Tool" }, "工具"),
     h("option", { value: "wear" }, "帽子/靴子/饰品"),
+    h("option", { value: "cloth" }, "服装"),
   );
   typeSel.addEventListener("change", () => {
     types =
@@ -667,7 +669,9 @@ function openItemPicker(onPick: (info: ItemInfo) => void) {
         ? ALL_TYPES
         : typeSel.value === "wear"
           ? WEAR_TYPES
-          : [typeSel.value as ItemInfo["_type"]];
+          : typeSel.value === "cloth"
+            ? CLOTH_TYPES
+            : [typeSel.value as ItemInfo["_type"]];
     refresh();
   });
 
