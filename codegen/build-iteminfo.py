@@ -100,6 +100,31 @@ for key, v in weapons.items():
     }
     our_weapon_entries.append((v["Name"], e))
 
+# ---- 补丁：帽子发型字段 / 靴子价格（供前端生成穿戴模板） ----
+import re as _re
+
+ZH_SRC = ROOT / "codegen" / "zh-source"
+hats_raw = json.loads((ZH_SRC / "Data_hats.json").read_text("utf-8"))["content"]
+boots_raw = json.loads((ZH_SRC / "Data_Boots.json").read_text("utf-8"))["content"]
+
+HAIR_MAP = {"true": 0, "false": 1, "hide": 2}  # 数据字段 → 存档 hairDrawType
+
+
+def patch_wearables(base_entries):
+    n_hat = n_boot = 0
+    for _, v in base_entries:
+        if v["_type"] == "Hat" and v["_key"] in hats_raw:
+            f = hats_raw[v["_key"]].split("/")
+            v["hairDrawType"] = HAIR_MAP.get(f[2].strip().lower(), 1)
+            v["ignoreHairstyleOffset"] = f[3].strip().lower() == "true"
+            n_hat += 1
+        elif v["_type"] == "Boots" and v["_key"] in boots_raw:
+            f = boots_raw[v["_key"]].split("/")
+            v["price"] = int(f[2]) if _re.fullmatch(r"\d+", f[2]) else 0
+            n_boot += 1
+    print(f"已补丁 帽子 {n_hat} 条（hairDrawType/ignoreHairstyleOffset）、靴子 {n_boot} 条（price）")
+
+
 # ---- 与既有数据交叉验证 ----
 base = json.loads((ROOT / "public" / "data" / "iteminfo.json").read_text("utf-8"))
 base_by_key = {f"{v['_type']}:{v['_key']}": (k, v) for k, v in base}
@@ -134,10 +159,10 @@ if only_base[:10]:
 if only_ours[:10]:
     print("  仅我方(样例):", only_ours[:10])
 
-# ---- 合并输出：自产 Object/BC/Weapon + 原数据的其余类型 ----
-merged = our_obj_entries + our_bc_entries + our_weapon_entries + [
-    [k, v] for k, v in base if v["_type"] not in ("Object", "BigCraftable", "Weapon")
-]
+# ---- 合并输出：自产 Object/BC/Weapon + 原数据的其余类型（穿戴类打补丁） ----
+rest = [[k, v] for k, v in base if v["_type"] not in ("Object", "BigCraftable", "Weapon")]
+patch_wearables(rest)
+merged = our_obj_entries + our_bc_entries + our_weapon_entries + rest
 dest = ROOT / "public" / "data" / "iteminfo.json"
 dest.write_text(json.dumps(merged, ensure_ascii=False, separators=(",", ":")), "utf-8")
 print(f"已写入 {dest}（{dest.stat().st_size // 1024} KB，共 {len(merged)} 条）")

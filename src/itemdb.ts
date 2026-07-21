@@ -36,6 +36,11 @@ export interface ItemInfo {
   areaOfEffect?: number;
   critChance?: number;
   critMultiplier?: number;
+  // 穿戴类专属（codegen 补丁产出）
+  hairDrawType?: number; // Hat：0 全发 / 1 遮挡 / 2 隐藏
+  ignoreHairstyleOffset?: boolean; // Hat
+  immunity?: number; // Boots
+  colorIndex?: number; // Boots
 }
 
 export interface SpriteRect {
@@ -141,7 +146,6 @@ const HIDDEN_KEYS = new Set(["Object:30"]);
 function isObtainable(v: ItemInfo): boolean {
   if (v._type === "Object" && typeof v.type === "string" && HIDDEN_TYPES.has(v.type))
     return false;
-  if (v._type === "Weapon" && v.type === 4) return false; // 弹弓是独立的 Slingshot 类
   if (v._type === "Tool" && !(v._key in TOOL_ADD)) return false; // 垃圾桶等走玩家字段
   return !HIDDEN_KEYS.has(`${v._type}:${v._key}`);
 }
@@ -363,6 +367,56 @@ function buildWeaponXml(info: ItemInfo): string {
     .replace("__CRITM__", () => String(info.critMultiplier ?? 3));
 }
 
+/** 帽子模板（取自真实存档；skipHairDraw 恒为 false，发型行为由 hairDrawType 控制） */
+const HAT_TEMPLATE =
+  '<Item xsi:type="Hat"><isLostItem>false</isLostItem><category>-95</category><hasBeenInInventory>true</hasBeenInInventory><name>__NAME__</name><itemId>__ID__</itemId><specialItem>false</specialItem><isRecipe>false</isRecipe><quality>0</quality><stack>1</stack><SpecialVariable>0</SpecialVariable><which xsi:nil="true" /><skipHairDraw>false</skipHairDraw><ignoreHairstyleOffset>__IGNORE__</ignoreHairstyleOffset><hairDrawType>__HAIR__</hairDrawType><isPrismatic>false</isPrismatic></Item>';
+
+function buildHatXml(info: ItemInfo): string {
+  return HAT_TEMPLATE.replace("__NAME__", () => esc(info.name))
+    .replace("__ID__", () => esc(info._key))
+    .replace("__IGNORE__", () => (info.ignoreHairstyleOffset ? "true" : "false"))
+    .replace("__HAIR__", () => String(info.hairDrawType ?? 1));
+}
+
+/** 靴子模板（取自真实存档；indexInTileSheet = 数字 id） */
+const BOOTS_TEMPLATE =
+  '<Item xsi:type="Boots"><isLostItem>false</isLostItem><category>-97</category><hasBeenInInventory>true</hasBeenInInventory><name>__NAME__</name><itemId>__ID__</itemId><specialItem>false</specialItem><isRecipe>false</isRecipe><quality>0</quality><stack>1</stack><SpecialVariable>0</SpecialVariable><defenseBonus>__DEF__</defenseBonus><immunityBonus>__IMM__</immunityBonus><indexInTileSheet>__ID__</indexInTileSheet><price>__PRICE__</price><indexInColorSheet>__COLOR__</indexInColorSheet></Item>';
+
+function buildBootsXml(info: ItemInfo): string {
+  return BOOTS_TEMPLATE.replaceAll("__ID__", esc(info._key))
+    .replace("__NAME__", () => esc(info.name))
+    .replace("__DEF__", () => String(info.defense ?? 0))
+    .replace("__IMM__", () => String(info.immunity ?? 0))
+    .replace("__PRICE__", () => String(info.price ?? 0))
+    .replace("__COLOR__", () => String(info.colorIndex ?? 0));
+}
+
+/** 饰品模板（取自真实存档；generationSeed 固定值，游戏内可用铁砧重掷词缀） */
+const TRINKET_TEMPLATE =
+  '<Item xsi:type="Trinket"><isLostItem>false</isLostItem><category>0</category><hasBeenInInventory>true</hasBeenInInventory><name>__NAME__</name><parentSheetIndex>__SPRITE__</parentSheetIndex><itemId>__ID__</itemId><specialItem>false</specialItem><isRecipe>false</isRecipe><quality>0</quality><stack>1</stack><SpecialVariable>0</SpecialVariable><tileLocation><X>0</X><Y>0</Y></tileLocation><owner>0</owner><canBeSetDown>false</canBeSetDown><canBeGrabbed>true</canBeGrabbed><isSpawnedObject>false</isSpawnedObject><questItem>false</questItem><isOn>true</isOn><fragility>0</fragility><price>0</price><edibility>-300</edibility><bigCraftable>false</bigCraftable><setOutdoors>false</setOutdoors><setIndoors>false</setIndoors><readyForHarvest>false</readyForHarvest><showNextIndex>false</showNextIndex><flipped>false</flipped><isLamp>false</isLamp><minutesUntilReady>0</minutesUntilReady><boundingBox><X>0</X><Y>0</Y><Width>0</Width><Height>0</Height><Location><X>0</X><Y>0</Y></Location><Size><X>0</X><Y>0</Y></Size></boundingBox><scale><X>0</X><Y>0</Y></scale><uses>0</uses><destroyOvernight>false</destroyOvernight><displayNameOverrideTemplate><string xsi:nil="true" /></displayNameOverrideTemplate><descriptionSubstitutionTemplates /><trinketMetadata><SerializableDictionaryOfStringString /></trinketMetadata><generationSeed>12345</generationSeed></Item>';
+
+function buildTrinketXml(info: ItemInfo): string {
+  return TRINKET_TEMPLATE.replace("__NAME__", () => esc(info.name))
+    .replace("__SPRITE__", () => String(info.spriteIndex ?? 0))
+    .replace("__ID__", () => esc(info._key));
+}
+
+/** 弹弓（Weapon 数据里 type=4，但存档节点是独立的 Slingshot 类，带 1 个弹药槽） */
+function buildSlingshotXml(info: ItemInfo): string {
+  const tile = String(info.spriteIndex ?? 0);
+  return TOOL_TEMPLATE.replace("__XSITYPE__", () => "Slingshot")
+    .replace("__NAME__", () => esc(info.name))
+    .replace("__ID__", () => esc(info._key))
+    .replaceAll("__TILE__", tile)
+    .replaceAll("__MENU__", tile)
+    .replaceAll("__INSTANT__", "false")
+    .replaceAll("__EFF__", "false")
+    .replace("__LEVEL__", () => "0")
+    .replace("__SLOTS__", () => "1")
+    .replace("__ATTACHMENTS__", () => '<attachments><Object xsi:nil="true" /></attachments>')
+    .replace("__EXTRA__", () => "");
+}
+
 /**
  * 戒指模板（取自真实存档）。戒指数据在 Objects 表里（type="Ring"），
  * 但背包节点必须是 xsi:type="Ring"，用 Object 模板生成的戒指无法佩戴。
@@ -376,10 +430,14 @@ function buildRingXml(info: ItemInfo): string {
     .replace("__PRICE__", () => String(info.price ?? 0));
 }
 
-/** 生成可插入背包的新物品 XML（支持 Object / BigCraftable / Weapon / Tool / 戒指）。 */
+/** 生成可插入背包的新物品 XML。 */
 export function buildItemXml(info: ItemInfo, stack: number, quality: number): string {
-  if (info._type === "Weapon") return buildWeaponXml(info);
+  if (info._type === "Weapon")
+    return info.type === 4 ? buildSlingshotXml(info) : buildWeaponXml(info);
   if (info._type === "Tool") return buildToolXml(info);
+  if (info._type === "Hat") return buildHatXml(info);
+  if (info._type === "Boots") return buildBootsXml(info);
+  if (info._type === "Trinket") return buildTrinketXml(info);
   if (info._type === "Object" && info.type === "Ring") return buildRingXml(info);
   if (info._type !== "Object" && info._type !== "BigCraftable")
     throw new Error(`暂不支持新增 ${info._type} 类型物品`);
