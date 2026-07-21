@@ -28,9 +28,20 @@ export function parseXml(text: string): XMLDocument {
  * `&gt;` 的全局回替是安全的：文本中真正的字面量 "&gt;" 会被双重转义为
  * "&amp;gt;"，其中不含 "&gt;" 子串，不会误伤。
  */
+const XSI_DECL = 'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"';
+const XSD_DECL = 'xmlns:xsd="http://www.w3.org/2001/XMLSchema"';
+
 export function serializeXml(doc: XMLDocument): string {
   let s = new XMLSerializer().serializeToString(doc);
   s = s.replaceAll("/>", " />").replaceAll("&gt;", ">");
+  // 部分引擎会重排根元素的命名空间声明顺序（用户实测），
+  // 规范化为 .NET XmlSerializer 的顺序：xsi 在前、xsd 在后
+  for (const root of ["SaveGame", "Farmer"]) {
+    s = s.replace(
+      `<${root} ${XSD_DECL} ${XSI_DECL}>`,
+      `<${root} ${XSI_DECL} ${XSD_DECL}>`,
+    );
+  }
   if (!s.startsWith("<?xml")) s = XML_DECL + s;
   return s;
 }
