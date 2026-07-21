@@ -95,7 +95,9 @@ export interface FriendView {
   el: Element; // <Friendship>
 }
 
-const MAX_MONEY = 2_147_483_647;
+const INT32_MAX = 2_147_483_647;
+/** 游戏对金钱的钳制值（实测：超过后游戏内会被压回） */
+const MONEY_CAP = 99_999_999;
 const clampInt = (v: number, lo: number, hi: number) =>
   Math.min(hi, Math.max(lo, Math.trunc(Number.isFinite(v) ? v : lo)));
 
@@ -279,7 +281,7 @@ export class Farmer {
     return num(this.el, "money");
   }
   set money(v: number) {
-    setNum(this.el, "money", clampInt(v, 0, MAX_MONEY));
+    setNum(this.el, "money", clampInt(v, 0, MONEY_CAP));
   }
   get qiGems(): number {
     return num(this.el, "qiGems");
@@ -291,7 +293,7 @@ export class Farmer {
     return num(this.el, "clubCoins");
   }
   set clubCoins(v: number) {
-    setNum(this.el, "clubCoins", clampInt(v, 0, MAX_MONEY));
+    setNum(this.el, "clubCoins", clampInt(v, 0, INT32_MAX));
   }
   get maxStamina(): number {
     return num(this.el, "maxStamina");

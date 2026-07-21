@@ -368,7 +368,8 @@ function renderRole(f: Farmer): HTMLElement {
         numberInput(f.money, (v) => {
           f.money = v;
           toast("金钱已修改");
-        }, { min: "0", max: "2147483647" }),
+        }, { min: "0", max: "99999999" }),
+        "游戏内上限 99,999,999",
       ),
       field(
         "体力上限",
