@@ -205,14 +205,20 @@ export function lookupItem(
   return byTypeKey.get(`${dbType}:${itemId}`);
 }
 
+/** Tool 的菜单图标帧：menuSpriteIndex 为 -1 时表示沿用 spriteIndex（数据表哨兵值） */
+function toolMenuIndex(info: ItemInfo): number | undefined {
+  const m = info.menuSpriteIndex;
+  return m !== undefined && m >= 0 ? m : info.spriteIndex;
+}
+
 /** 计算物品图标在精灵表上的裁切区域；未知类型返回 null（UI 显示兜底字符）。 */
 export function spriteRect(info: ItemInfo): SpriteRect | null {
   // Tool 的 spriteIndex 是游戏内挥动动画帧，菜单图标要用 menuSpriteIndex
   const idx =
-    (info._type === "Tool" ? info.menuSpriteIndex : undefined) ??
+    (info._type === "Tool" ? toolMenuIndex(info) : undefined) ??
     info.spriteIndex ??
     Number(info._key);
-  if (!Number.isFinite(idx)) return null;
+  if (!Number.isFinite(idx) || idx < 0) return null;
 
   const grid = (sheet: string, tw: number, th: number, rowH = th): SpriteRect | null => {
     const size = sheetSizes.get(sheet);
@@ -344,7 +350,7 @@ function buildToolXml(info: ItemInfo): string {
   const spec = TOOL_ADD[info._key];
   if (!spec) throw new Error(`该工具暂不支持添加：${info._key}`);
   const tile = String(info.spriteIndex ?? 0);
-  const menu = String(info.menuSpriteIndex ?? info.spriteIndex ?? 0);
+  const menu = String(toolMenuIndex(info) ?? 0);
   let slots = 0;
   let attachments = "<attachments />";
   let extra = "";
