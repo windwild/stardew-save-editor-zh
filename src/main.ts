@@ -81,15 +81,21 @@ function numberInput(
 ): HTMLInputElement {
   const input = h("input", { type: "number", value: String(value), ...attrs });
   let lastGood = String(value);
+  const lo = attrs.min !== undefined ? Number(attrs.min) : -Infinity;
+  const hi = attrs.max !== undefined ? Number(attrs.max) : Infinity;
   input.addEventListener("change", () => {
     const v = Number(input.value);
-    // 清空/非数字时不静默写入下限，恢复原值并提示
+    // 清空/非数字：恢复原值，不静默写入
     if (input.value.trim() === "" || !Number.isFinite(v)) {
       input.value = lastGood;
       toast("请输入有效数字");
       return;
     }
-    onChange(v);
+    // 超出上下限：夹紧并回显
+    const c = Math.min(hi, Math.max(lo, Math.trunc(v)));
+    input.value = String(c);
+    onChange(c);
+    if (c !== v) toast(c < v ? `已按上限调整为 ${c}` : `已按下限调整为 ${c}`);
     lastGood = input.value;
   });
   return input;
@@ -277,7 +283,7 @@ function render() {
     h(
       "div",
       { class: "warn" },
-      "改档前请备份原文件。写回设备时同时替换主存档与 SaveGameInfo；若存档目录里有 _SVEMERG（手机中途退出档）且比主档新，游戏可能优先读取它。",
+      "改档前请备份原文件；写回时先完全退出游戏，主存档与 SaveGameInfo 一起替换。",
     ),
     tabsBar,
     body,
@@ -363,41 +369,39 @@ function renderRole(f: Farmer): HTMLElement {
           f.money = v;
           toast("金钱已修改");
         }, { min: "0", max: "2147483647" }),
-        "上限 2,147,483,647",
       ),
       field(
         "体力上限",
         numberInput(f.maxStamina, (v) => {
           f.maxStamina = v;
-        }),
-        "初始 270，游戏内合法上限 508",
+        }, { min: "1", max: "9999" }),
+        "游戏内满星之果实为 508",
       ),
       field(
         "生命上限",
         numberInput(f.maxHealth, (v) => {
           f.maxHealth = v;
-        }),
+        }, { min: "1", max: "9999" }),
       ),
-      field("背包容量", backpack, "扩容会自动补空槽"),
+      field("背包容量", backpack),
       field(
         "Qi 宝石",
         numberInput(f.qiGems, (v) => {
           f.qiGems = v;
-        }),
+        }, { min: "0", max: "999999" }),
       ),
       field(
         "赌场币",
         numberInput(f.clubCoins, (v) => {
           f.clubCoins = v;
-        }),
+        }, { min: "0", max: "2147483647" }),
       ),
       f.isHost
         ? field(
             "金核桃",
             numberInput(walnuts, (v) => {
               model!.goldenWalnuts = v;
-            }),
-            "全局共享，上限 130",
+            }, { min: "0", max: "130" }),
           )
         : null,
     ),
@@ -428,7 +432,7 @@ function renderSkills(f: Farmer): HTMLElement {
           f.setXp(s.xpIndex, v);
           toast(`${s.label}经验已修改`);
           render();
-        }),
+        }, { min: "0", max: "999999" }),
         next ? `下一级需累计 ${next}` : "已满级经验",
       ),
     );
@@ -440,7 +444,7 @@ function renderSkills(f: Farmer): HTMLElement {
     h(
       "div",
       { class: "hint" },
-      "推荐只改经验值：下次在游戏里获得该类经验时会自然升级并正常弹出职业选择。直接改等级立即生效，但会跳过职业选择。升级累计经验：100 / 380 / 770 / 1300 / 2150 / 3300 / 4800 / 6900 / 10000 / 15000。",
+      "建议改经验值而非等级：游戏内获得经验时会自然升级并弹出职业选择。",
     ),
     ...rows,
   );
@@ -481,11 +485,6 @@ function renderInventory(f: Farmer): HTMLElement {
     "div",
     { class: "panel" },
     h("h2", {}, `背包（${f.maxItems} 格）`),
-    h(
-      "div",
-      { class: "hint", style: "margin-bottom:10px" },
-      "点击物品编辑数量/品质，点击空槽添加新物品——除家具外全部物品类型均可添加。",
-    ),
     grid,
     editor,
   );
@@ -538,7 +537,7 @@ function renderToolSection(s: SlotView): HTMLElement | null {
         render();
       }
     });
-    rows.push(field("升级等级", sel, "同时改写 itemId/name/upgradeLevel"));
+    rows.push(field("升级等级", sel));
   }
 
   // 附魔
@@ -583,7 +582,7 @@ function renderToolSection(s: SlotView): HTMLElement | null {
       h(
         "div",
         { class: "field", style: "min-width:260px" },
-        h("label", {}, "附魔（武器通常只保留一个主附魔）"),
+        h("label", {}, "附魔"),
         chips,
         addRow,
       ),
@@ -629,7 +628,7 @@ function renderItemEditor(f: Farmer, s: SlotView): HTMLElement {
       h(
         "div",
         { class: "hint" },
-        `${s.name} · itemId: ${s.itemId} · 类型: ${s.xsiType ?? "Object"}${s.bigCraftable ? "(大型)" : ""}`,
+        `${s.name} · ${s.itemId}`,
       ),
     ),
     field("数量", stackInput),
@@ -758,7 +757,7 @@ function renderFriends(f: Farmer): HTMLElement {
       h("b", { class: "nm" }, zh === fr.npc ? fr.npc : `${zh} ${fr.npc}`),
       h("span", { class: "status" }, fr.status),
       hearts,
-      field("好感点 (250=1♥)", input),
+      field("好感点", input),
     );
   });
   return h(
@@ -768,7 +767,7 @@ function renderFriends(f: Farmer): HTMLElement {
     h(
       "div",
       { class: "hint" },
-      "普通村民上限 2500（10♥）、恋爱对象 2750、配偶 3750（14♥）。改 Status 不等于真结婚，此处只开放好感点数。",
+      "250 点 = 1 颗心；普通村民上限 2500，配偶 3750",
     ),
     rows.length ? h("div", {}, ...rows) : h("div", { class: "hint" }, "该玩家还没有好感数据"),
   );
@@ -869,19 +868,17 @@ function renderWorld(f: Farmer): HTMLElement {
           render();
         }, { min: "1", max: "28" }),
       ),
-      field("明日天气", weatherSel, "同时写入 Default 天气上下文"),
+      field("明日天气", weatherSel),
       field(
         "最深矿层",
         numberInput(f.deepestMineLevel, (v) => {
           f.deepestMineLevel = v;
           toast("矿层已修改");
-        }),
-        "120=矿洞见底，121+ 为骷髅洞穴",
+        }, { min: "0", max: "77377" }),
+        "120 = 矿洞见底，121+ 为骷髅洞穴",
       ),
     ),
-    h("div", { class: "hint", style: "margin-top:8px" },
-      "改日期不会补跑每日事件（节日/作物生长按新日期重新推进），建议小步调整。"),
-    h("h2", {}, "钱包与解锁（存于当前玩家的邮件旗标）"),
+    h("h2", {}, "钱包与解锁"),
     flags,
   );
 }
@@ -965,7 +962,7 @@ function renderChests(): HTMLElement {
         "div",
         {},
         h("b", {}, selItem.dbInfo ? displayNameOf(selItem.dbInfo) : (selItem.name ?? "?")),
-        h("div", { class: "hint" }, `${selItem.name} · itemId: ${selItem.itemId}`),
+        h("div", { class: "hint" }, `${selItem.name} · ${selItem.itemId}`),
       ),
       field("数量", stackInput),
       selItem.quality !== null ? field("品质", qualitySel) : null,
@@ -978,8 +975,7 @@ function renderChests(): HTMLElement {
     "div",
     { class: "panel" },
     h("h2", {}, "箱子与冰箱"),
-    h("div", { class: "hint", style: "margin-bottom:8px" },
-      `共找到 ${containers.length} 个容器（含农舍冰箱、建筑内箱子）。箱子是变长列表，删除即移除、添加即追加。`),
+    h("div", { class: "hint", style: "margin-bottom:8px" }, `共 ${containers.length} 个容器（含冰箱与建筑内箱子）`),
     field("选择容器", sel),
     h("div", { style: "height:10px" }),
     grid,
@@ -1036,8 +1032,7 @@ function renderRecipes(f: Farmer): HTMLElement {
   return h(
     "div",
     { class: "panel" },
-    h("div", { class: "hint" },
-      "勾选 = 写入存档的已学配方表（次数 0）。烹饪图鉴的「已做过」次数不受影响。"),
+    h("div", { class: "hint" }, "勾选即学会该配方"),
     ...sections,
   );
 }
