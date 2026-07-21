@@ -21,10 +21,21 @@ export interface ItemInfo {
   price?: number;
   category?: number;
   edibility?: number;
-  type?: string; // Object 的 <type>，如 Basic/Minerals
+  /** Object 为字符串（Basic/Minerals…）；Weapon 为数字（0剑 1匕首 2棍棒 4弹弓） */
+  type?: string | number;
   spriteIndex?: number;
   menuSpriteIndex?: number; // Tool 专用：菜单图标帧
   texture?: string;
+  // Weapon 专属数值（来自 Data/Weapons.xnb）
+  minDamage?: number;
+  maxDamage?: number;
+  knockback?: number;
+  speed?: number;
+  precision?: number;
+  defense?: number;
+  areaOfEffect?: number;
+  critChance?: number;
+  critMultiplier?: number;
 }
 
 export interface SpriteRect {
@@ -122,15 +133,29 @@ export function sheetSize(
   return sheetSizes.get(sheet);
 }
 
+/** 世界残骸/任务物品等玩家无法正常持有的类型，不进物品选择器 */
+const HIDDEN_TYPES = new Set(["Litter", "Quest", "asdf", "interactive"]);
+/** 个别遗留废弃物品（如未使用的 Lumber） */
+const HIDDEN_KEYS = new Set(["Object:30"]);
+
+function isObtainable(v: ItemInfo): boolean {
+  if (v._type === "Object" && typeof v.type === "string" && HIDDEN_TYPES.has(v.type))
+    return false;
+  if (v._type === "Weapon" && v.type === 4) return false; // 弹弓是独立的 Slingshot 类
+  return !HIDDEN_KEYS.has(`${v._type}:${v._key}`);
+}
+
 export function searchItems(
   query: string,
   types: ItemInfo["_type"][],
-  limit = 60,
-): ItemInfo[] {
+  limit = 80,
+): { results: ItemInfo[]; total: number } {
   const q = query.trim().toLowerCase();
-  const out: ItemInfo[] = [];
+  const results: ItemInfo[] = [];
+  let total = 0;
   for (const [name, v] of entries) {
     if (!types.includes(v._type)) continue;
+    if (!isObtainable(v)) continue;
     if (
       q &&
       !name.toLowerCase().includes(q) &&
@@ -138,10 +163,10 @@ export function searchItems(
       !displayNameOf(v).includes(query.trim())
     )
       continue;
-    out.push(v);
-    if (out.length >= limit) break;
+    total++;
+    if (results.length < limit) results.push(v);
   }
-  return out;
+  return { results, total };
 }
 
 /**
@@ -225,8 +250,36 @@ const OBJECT_TEMPLATE =
 const esc = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-/** 生成可插入背包的新物品 XML（仅支持 Object / BigCraftable）。 */
+/**
+ * 武器模板——取自真实存档（KKK 毕业档）的镰刀节点，字段顺序与游戏一致。
+ * swingTicker 归零；三个 tile index 字段一律用 spriteIndex。
+ */
+const WEAPON_TEMPLATE =
+  '<Item xsi:type="MeleeWeapon"><isLostItem>false</isLostItem><category>-98</category><hasBeenInInventory>true</hasBeenInInventory><name>__NAME__</name><itemId>__ID__</itemId><specialItem>false</specialItem><isRecipe>false</isRecipe><quality>0</quality><stack>1</stack><SpecialVariable>0</SpecialVariable><initialParentTileIndex>__TILE__</initialParentTileIndex><currentParentTileIndex>__TILE__</currentParentTileIndex><indexOfMenuItemView>__TILE__</indexOfMenuItemView><instantUse>false</instantUse><isEfficient>false</isEfficient><animationSpeedModifier>1</animationSpeedModifier><swingTicker>0</swingTicker><upgradeLevel>0</upgradeLevel><numAttachmentSlots>0</numAttachmentSlots><attachments /><InitialParentTileIndex>__TILE__</InitialParentTileIndex><IndexOfMenuItemView>__TILE__</IndexOfMenuItemView><InstantUse>false</InstantUse><IsEfficient>false</IsEfficient><AnimationSpeedModifier>1</AnimationSpeedModifier><type>__TYPE__</type><minDamage>__MIN__</minDamage><maxDamage>__MAX__</maxDamage><speed>__SPEED__</speed><addedPrecision>__PRECISION__</addedPrecision><addedDefense>__DEFENSE__</addedDefense><addedAreaOfEffect>__AOE__</addedAreaOfEffect><knockback>__KNOCKBACK__</knockback><critChance>__CRITC__</critChance><critMultiplier>__CRITM__</critMultiplier><isOnSpecial>false</isOnSpecial></Item>';
+
+/** 生成可插入的武器 XML。数据 Type 0 在存档里写 3（游戏运行时的默认剑类）。 */
+function buildWeaponXml(info: ItemInfo): string {
+  if (info.type === 4) throw new Error("弹弓暂不支持添加");
+  const saveType = info.type === 0 ? 3 : Number(info.type ?? 3);
+  const tile = String(info.spriteIndex ?? 0);
+  return WEAPON_TEMPLATE.replace("__NAME__", () => esc(info.name))
+    .replace("__ID__", () => esc(info._key))
+    .replaceAll("__TILE__", tile)
+    .replace("__TYPE__", () => String(saveType))
+    .replace("__MIN__", () => String(info.minDamage ?? 1))
+    .replace("__MAX__", () => String(info.maxDamage ?? 1))
+    .replace("__SPEED__", () => String(info.speed ?? 0))
+    .replace("__PRECISION__", () => String(info.precision ?? 0))
+    .replace("__DEFENSE__", () => String(info.defense ?? 0))
+    .replace("__AOE__", () => String(info.areaOfEffect ?? 0))
+    .replace("__KNOCKBACK__", () => String(info.knockback ?? 1))
+    .replace("__CRITC__", () => String(info.critChance ?? 0.02))
+    .replace("__CRITM__", () => String(info.critMultiplier ?? 3));
+}
+
+/** 生成可插入背包的新物品 XML（支持 Object / BigCraftable / Weapon）。 */
 export function buildItemXml(info: ItemInfo, stack: number, quality: number): string {
+  if (info._type === "Weapon") return buildWeaponXml(info);
   if (info._type !== "Object" && info._type !== "BigCraftable")
     throw new Error(`暂不支持新增 ${info._type} 类型物品`);
   const bc = info._type === "BigCraftable";
@@ -240,7 +293,7 @@ export function buildItemXml(info: ItemInfo, stack: number, quality: number): st
     .replace("__ID__", () => esc(info._key))
     .replace("__QUALITY__", () => String(quality))
     .replace("__STACK__", () => String(stack))
-    .replace("__TYPE__", () => esc(info.type ?? (bc ? "Crafting" : "Basic")))
+    .replace("__TYPE__", () => esc(String(info.type ?? (bc ? "Crafting" : "Basic"))))
     .replace("__PRICE__", () => String(info.price ?? 0))
     .replace("__EDIBILITY__", () => String(info.edibility ?? -300))
     .replace("__BC__", () => (bc ? "true" : "false"));

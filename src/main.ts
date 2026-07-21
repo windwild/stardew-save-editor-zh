@@ -484,7 +484,7 @@ function renderInventory(f: Farmer): HTMLElement {
     h(
       "div",
       { class: "hint", style: "margin-bottom:10px" },
-      "点击物品编辑数量/品质，点击空槽添加新物品（当前支持普通物品与大型设备两类，最稳妥）。",
+      "点击物品编辑数量/品质，点击空槽添加新物品（支持普通物品、大型设备与武器）。",
     ),
     grid,
     editor,
@@ -647,25 +647,25 @@ function openItemPicker(onPick: (info: ItemInfo) => void) {
   });
 
   const search = h("input", { placeholder: "搜索中文名/英文名/itemId，如 铱锭 / iridium / 337", style: "flex:1" });
-  let types: ItemInfo["_type"][] = ["Object", "BigCraftable"];
+  const ALL_TYPES: ItemInfo["_type"][] = ["Object", "BigCraftable", "Weapon"];
+  let types: ItemInfo["_type"][] = ALL_TYPES;
   const typeSel = h("select", {});
   typeSel.append(
-    h("option", { value: "both" }, "全部"),
+    h("option", { value: "all" }, "全部"),
     h("option", { value: "Object" }, "普通物品"),
     h("option", { value: "BigCraftable" }, "大型设备"),
+    h("option", { value: "Weapon" }, "武器"),
   );
   typeSel.addEventListener("change", () => {
-    types =
-      typeSel.value === "both"
-        ? ["Object", "BigCraftable"]
-        : [typeSel.value as ItemInfo["_type"]];
+    types = typeSel.value === "all" ? ALL_TYPES : [typeSel.value as ItemInfo["_type"]];
     refresh();
   });
 
   const results = h("div", { class: "results" });
   function refresh() {
     results.replaceChildren();
-    for (const info of searchItems(search.value, types)) {
+    const { results: found, total } = searchItems(search.value, types);
+    for (const info of found) {
       const zh = displayNameOf(info);
       const row = h(
         "div",
@@ -689,6 +689,14 @@ function openItemPicker(onPick: (info: ItemInfo) => void) {
     }
     if (!results.children.length)
       results.append(h("div", { class: "hint" }, "没有匹配的物品"));
+    else if (total > found.length)
+      results.append(
+        h(
+          "div",
+          { class: "hint", style: "padding:8px;text-align:center" },
+          `共 ${total} 个匹配，已显示前 ${found.length} 个——继续输入关键词缩小范围`,
+        ),
+      );
   }
   search.addEventListener("input", refresh);
   refresh();

@@ -37,6 +37,7 @@ def fix_texture(t):
 
 objects = parse(content / "Data" / "Objects.xnb")
 bigcraft = parse(content / "Data" / "BigCraftables.xnb")
+weapons = parse(content / "Data" / "Weapons.xnb")
 
 our_obj_entries = []
 for key, v in objects.items():
@@ -76,6 +77,29 @@ for key, v in bigcraft.items():
         e["texture"] = tex
     our_bc_entries.append((v["Name"], e))
 
+our_weapon_entries = []
+for key, v in weapons.items():
+    e = {
+        "_type": "Weapon",
+        "_key": str(key),
+        "name": v["Name"],
+        "displayName": v["DisplayName"] or v["Name"],
+        "description": v["Description"] or "",
+        "type": v["Type"],  # 4 = 弹弓（前端据此排除出可添加列表）
+        "minDamage": v["MinDamage"],
+        "maxDamage": v["MaxDamage"],
+        "knockback": round(v["Knockback"], 6),  # 去掉 float32→double 的精度尾巴
+        "speed": v["Speed"],
+        "precision": v["Precision"],
+        "defense": v["Defense"],
+        "areaOfEffect": v["AreaOfEffect"],
+        "critChance": round(v["CritChance"], 6),
+        "critMultiplier": round(v["CritMultiplier"], 6),
+        "spriteIndex": v["SpriteIndex"],
+        "texture": fix_texture(v["Texture"]) or "weapons.png",
+    }
+    our_weapon_entries.append((v["Name"], e))
+
 # ---- 与既有数据交叉验证 ----
 base = json.loads((ROOT / "public" / "data" / "iteminfo.json").read_text("utf-8"))
 base_by_key = {f"{v['_type']}:{v['_key']}": (k, v) for k, v in base}
@@ -110,9 +134,9 @@ if only_base[:10]:
 if only_ours[:10]:
     print("  仅我方(样例):", only_ours[:10])
 
-# ---- 合并输出：自产 Object/BC + 原数据的其余类型 ----
-merged = our_obj_entries + our_bc_entries + [
-    [k, v] for k, v in base if v["_type"] not in ("Object", "BigCraftable")
+# ---- 合并输出：自产 Object/BC/Weapon + 原数据的其余类型 ----
+merged = our_obj_entries + our_bc_entries + our_weapon_entries + [
+    [k, v] for k, v in base if v["_type"] not in ("Object", "BigCraftable", "Weapon")
 ]
 dest = ROOT / "public" / "data" / "iteminfo.json"
 dest.write_text(json.dumps(merged, ensure_ascii=False, separators=(",", ":")), "utf-8")
